@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>MaziwaLink SOC: Live Alerts</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 2rem; }
+  h1 { margin: 0 0 .25rem; } #status { color: #94a3b8; margin-bottom: 1rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: .5rem .75rem; border-bottom: 1px solid #1e293b; }
+  .sev-CRITICAL td:nth-child(2) { color: #f87171; font-weight: 700; }
+  .sev-HIGH td:nth-child(2) { color: #fb923c; font-weight: 700; }
+  .sev-MEDIUM td:nth-child(2) { color: #facc15; }
+  .sev-LOW td:nth-child(2) { color: #4ade80; }
+  tr.fresh { background: #1e293b; }
+</style>
+</head>
+<body>
+<h1>Live alerts</h1>
+<div id="status">connecting...</div>
+<table>
+  <thead><tr><th>Time (UTC)</th><th>Severity</th><th>Rule</th><th>Source IP</th><th>Title</th></tr></thead>
+  <tbody id="rows">
+  {% for a in alerts %}
+    <tr class="sev-{{ a.severity }}">
+      <td>{{ a.timestamp|date:"H:i:s" }}</td><td>{{ a.severity }}</td><td>{{ a.rule }}</td>
+      <td>{{ a.src_ip|default:"-" }}</td><td>{{ a.title }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<script>
+const rows = document.getElementById("rows");
+const status = document.getElementById("status");
+
+function addRow(a) {
+  const tr = document.createElement("tr");
+  tr.className = "sev-" + a.severity + " fresh";
+  [a.timestamp.slice(11, 19), a.severity, a.rule, a.src_ip || "-", a.title].forEach(text => {
+    const td = document.createElement("td");
+    td.textContent = text;            // textContent, never innerHTML
+    tr.appendChild(td);
+  });
+  rows.prepend(tr);
+  setTimeout(() => tr.classList.remove("fresh"), 3000);
+}
+
+function connect() {
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/alerts/");
+  ws.onopen = () => status.textContent = "live";
+  ws.onmessage = e => addRow(JSON.parse(e.data));
+  ws.onclose = () => { status.textContent = "reconnecting..."; setTimeout(connect, 2000); };
+}
+connect();
+</script>
+</body>
+</html>

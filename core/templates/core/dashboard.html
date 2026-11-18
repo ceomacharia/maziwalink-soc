@@ -1,0 +1,257 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{ csrf_token }}">
+<title>MaziwaLink SOC</title>
+<style>
+  :root { --bg:#0b1220; --card:#111c33; --line:#1e2b47; --text:#e2e8f0; --muted:#94a3b8;
+          --CRITICAL:#ef4444; --HIGH:#f97316; --MEDIUM:#eab308; --LOW:#22c55e; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,sans-serif; }
+  header { display:flex; align-items:center; gap:1rem; padding:1rem 1.5rem; border-bottom:1px solid var(--line); }
+  header h1 { font-size:1.15rem; margin:0; flex:1; }
+  #conn { font-size:.85rem; color:var(--muted); }
+  main { padding:1.5rem; max-width:1400px; margin:auto; }
+  select, input, button { background:var(--card); color:var(--text); border:1px solid var(--line);
+                          border-radius:6px; padding:.45rem .6rem; font:inherit; }
+  button { cursor:pointer; } button:hover { border-color:var(--muted); }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:1rem; margin-bottom:1rem; }
+  .kpi { background:var(--card); border-radius:10px; padding:1rem; }
+  .kpi b { display:block; font-size:1.8rem; } .kpi span { color:var(--muted); font-size:.85rem; }
+  .charts { display:grid; grid-template-columns:repeat(12,1fr); gap:1rem; margin-bottom:1.5rem; }
+  .card { background:var(--card); border-radius:10px; padding:1rem; height:280px; position:relative; }
+  .card h3 { margin:0; font-size:.85rem; color:var(--muted); font-weight:600; }
+  .cv { position:absolute; inset:2.6rem 1rem 1rem 1rem; }
+  .c8 { grid-column:span 8; } .c4 { grid-column:span 4; }
+  @media (max-width:900px) { .c8, .c4 { grid-column:span 12; } }
+  .filters { display:flex; flex-wrap:wrap; gap:.6rem; margin-bottom:1rem; }
+  .tl-item { background:var(--card); border-left:4px solid var(--muted); border-radius:8px; margin-bottom:.5rem; }
+  .tl-item.sev-CRITICAL { border-color:var(--CRITICAL); } .tl-item.sev-HIGH { border-color:var(--HIGH); }
+  .tl-item.sev-MEDIUM { border-color:var(--MEDIUM); } .tl-item.sev-LOW { border-color:var(--LOW); }
+  .tl-head { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; padding:.7rem 1rem; cursor:pointer; }
+  .badge { font-size:.7rem; font-weight:700; padding:.15rem .5rem; border-radius:99px; background:var(--line); }
+  .sev-CRITICAL .badge { background:var(--CRITICAL); } .sev-HIGH .badge { background:var(--HIGH); }
+  .sev-MEDIUM .badge { background:var(--MEDIUM); color:#111; } .sev-LOW .badge { background:var(--LOW); color:#111; }
+  .time, .ip { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .st { margin-left:auto; font-size:.75rem; padding:.15rem .5rem; border-radius:6px; border:1px solid var(--line); }
+  .st-new { color:#f87171; } .st-investigating { color:#facc15; } .st-resolved { color:#4ade80; }
+  .tl-body { padding:0 1rem 1rem; } .meta { color:var(--muted); font-size:.85rem; }
+  .fix { border-left:3px solid #22c55e; padding-left:.6rem; }
+  .btns { display:flex; gap:.5rem; } .empty { color:var(--muted); }
+  h2 { font-size:1rem; margin:0 0 .75rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>MaziwaLink SOC</h1>
+  <span id="conn">connecting...</span>
+  <select id="range">
+    <option value="1">Last hour</option><option value="6">Last 6 hours</option>
+    <option value="24" selected>Last 24 hours</option><option value="168">Last 7 days</option>
+  </select>
+</header>
+<main>
+  <section class="kpis">
+    <div class="kpi"><b id="k-events">0</b><span>Events collected</span></div>
+    <div class="kpi"><b id="k-alerts">0</b><span>Alerts raised</span></div>
+    <div class="kpi"><b id="k-open">0</b><span>Open alerts</span></div>
+    <div class="kpi"><b id="k-crit">0</b><span>Open critical</span></div>
+  </section>
+
+  <section class="charts">
+    <div class="card c8"><h3>Alerts over time (UTC)</h3><div class="cv"><canvas id="c-time"></canvas></div></div>
+    <div class="card c4"><h3>By severity (click to filter)</h3><div class="cv"><canvas id="c-sev"></canvas></div></div>
+    <div class="card c4"><h3>By rule (click to filter)</h3><div class="cv"><canvas id="c-rule"></canvas></div></div>
+    <div class="card c4"><h3>Top attacker IPs (click to filter)</h3><div class="cv"><canvas id="c-ip"></canvas></div></div>
+    <div class="card c4"><h3>Events by source</h3><div class="cv"><canvas id="c-src"></canvas></div></div>
+  </section>
+
+  <h2>Vulnerability findings</h2>
+  <div id="findings" style="margin-bottom:1.5rem"></div>
+
+  <h2>Incident timeline</h2>
+  <section class="filters">
+    <select id="f-sev"><option value="">All severities</option>
+      <option>CRITICAL</option><option>HIGH</option><option>MEDIUM</option><option>LOW</option></select>
+    <select id="f-status"><option value="">All statuses</option>
+      <option value="new">new</option><option value="investigating">investigating</option>
+      <option value="resolved">resolved</option></select>
+    <select id="f-rule"><option value="">All rules</option></select>
+    <input id="f-ip" placeholder="Source IP prefix">
+    <input id="f-q" placeholder="Search text">
+    <button id="reset">Reset filters</button>
+    <button id="export">Export CSV</button>
+  </section>
+  <div id="timeline"></div>
+</main>
+
+<script src="{% static 'core/chart.umd.min.js' %}"></script>
+<script>
+const CSRF = document.querySelector('meta[name="csrf"]').content;
+const SEVS = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
+const COLORS = {CRITICAL:"#ef4444", HIGH:"#f97316", MEDIUM:"#eab308", LOW:"#22c55e"};
+Chart.defaults.color = "#94a3b8";
+Chart.defaults.borderColor = "#1e2b47";
+const $ = id => document.getElementById(id);
+
+// Build DOM with textContent only: alert text contains attacker-controlled data.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+const fmtTime = iso => iso.slice(0, 10) + " " + iso.slice(11, 19);
+
+function filters() {
+  return {hours: $("range").value, severity: $("f-sev").value, status: $("f-status").value,
+          rule: $("f-rule").value, ip: $("f-ip").value.trim(), q: $("f-q").value.trim()};
+}
+async function jget(url, params) {
+  const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+  const r = await fetch(url + "?" + qs, {credentials: "same-origin"});
+  if (!r.ok) throw new Error(url + " " + r.status);
+  return r.json();
+}
+function setFilter(id, value) { $(id).value = value; loadAlerts(); }
+
+// ---------- charts ----------
+const charts = {};
+const make = (id, cfg) => charts[id] = new Chart($(id), cfg);
+const barOpts = (color, id, horizontal) => ({
+  type: "bar",
+  data: {labels: [], datasets: [{data: [], backgroundColor: color}]},
+  options: {indexAxis: horizontal ? "y" : "x", maintainAspectRatio: false,
+            plugins: {legend: {display: false}},
+            scales: {[horizontal ? "x" : "y"]: {beginAtZero: true, ticks: {precision: 0}}},
+            onClick: id ? (e, els, c) => els.length && setFilter(id, c.data.labels[els[0].index]) : undefined},
+});
+make("c-time", {type: "bar",
+  data: {labels: [], datasets: SEVS.map(s => ({label: s, data: [], backgroundColor: COLORS[s]}))},
+  options: {maintainAspectRatio: false,
+            scales: {x: {stacked: true}, y: {stacked: true, beginAtZero: true, ticks: {precision: 0}}}}});
+make("c-sev", {type: "doughnut",
+  data: {labels: SEVS, datasets: [{data: [], backgroundColor: SEVS.map(s => COLORS[s])}]},
+  options: {maintainAspectRatio: false,
+            onClick: (e, els, c) => els.length && setFilter("f-sev", c.data.labels[els[0].index])}});
+make("c-rule", barOpts("#38bdf8", "f-rule", true));
+make("c-ip", barOpts("#a78bfa", "f-ip", false));
+make("c-src", barOpts("#34d399", null, false));
+
+function setBar(id, labels, data) {
+  charts[id].data.labels = labels;
+  charts[id].data.datasets[0].data = data;
+  charts[id].update();
+}
+function fillRules(rules) {
+  const sel = $("f-rule"), cur = sel.value;
+  sel.replaceChildren(new Option("All rules", ""));
+  rules.forEach(r => sel.appendChild(new Option(r, r)));
+  sel.value = cur;
+}
+
+async function loadStats() {
+  const s = await jget("/api/stats/", {hours: $("range").value});
+  $("k-events").textContent = s.kpi.events;
+  $("k-alerts").textContent = s.kpi.alerts;
+  $("k-open").textContent = s.kpi.open;
+  $("k-crit").textContent = s.kpi.critical_open;
+  const t = charts["c-time"];
+  t.data.labels = s.timeline.labels;
+  t.data.datasets.forEach(d => d.data = s.timeline.series[d.label]);
+  t.update();
+  charts["c-sev"].data.datasets[0].data = SEVS.map(x => s.by_severity[x]);
+  charts["c-sev"].update();
+  setBar("c-rule", s.by_rule.map(r => r.rule), s.by_rule.map(r => r.n));
+  setBar("c-ip", s.top_ips.map(r => r.src_ip), s.top_ips.map(r => r.n));
+  setBar("c-src", s.by_source.map(r => r.source), s.by_source.map(r => r.n));
+  fillRules(s.by_rule.map(r => r.rule));
+}
+
+// ---------- incident timeline ----------
+function item(a) {
+  const wrap = el("div", "tl-item sev-" + a.severity);
+  wrap.dataset.id = a.id;
+  const head = el("div", "tl-head");
+  head.append(el("span", "time", fmtTime(a.timestamp)), el("span", "badge", a.severity),
+              el("strong", "", a.title), el("span", "ip", a.src_ip || "host"),
+              el("span", "st st-" + a.status, a.status));
+  const body = el("div", "tl-body");
+  body.hidden = true;
+  body.append(el("p", "", a.description),
+              el("p", "meta", "MITRE ATT&CK: " + (a.mitre || "n/a") + "  |  rule: " + a.rule + "  |  events: " + a.event_count),
+              el("p", "fix", "Recommended mitigation: " + (a.mitigation || "none")));
+  const btns = el("div", "btns");
+  ["new", "investigating", "resolved"].forEach(s => {
+    const b = el("button", "", "Mark " + s);
+    b.onclick = () => setStatus(a.id, s);
+    btns.appendChild(b);
+  });
+  body.appendChild(btns);
+  head.onclick = () => body.hidden = !body.hidden;
+  wrap.append(head, body);
+  return wrap;
+}
+async function loadAlerts() {
+  const d = await jget("/api/alerts/", filters());
+  const tl = $("timeline");
+  tl.replaceChildren();
+  if (!d.alerts.length) tl.appendChild(el("p", "empty", "No alerts match the current filters."));
+  d.alerts.forEach(a => tl.appendChild(item(a)));
+}
+async function setStatus(id, status) {
+  const r = await fetch(`/api/alerts/${id}/status/`, {method: "POST", credentials: "same-origin",
+    headers: {"Content-Type": "application/json", "X-CSRFToken": CSRF}, body: JSON.stringify({status})});
+  if (!r.ok) return;
+  const chip = document.querySelector(`.tl-item[data-id="${id}"] .st`);
+  chip.textContent = status;
+  chip.className = "st st-" + status;
+  loadStats();
+}
+
+async function loadFindings() {
+  const d = await jget("/api/findings/list/", {});
+  const box = $("findings");
+  box.replaceChildren();
+  if (!d.findings.length) box.appendChild(el("p", "empty", "No findings yet. Run the audit on the target."));
+  d.findings.forEach(f => {
+    const wrap = el("div", "tl-item sev-" + f.severity);
+    const head = el("div", "tl-head");
+    head.append(el("span", "badge", f.severity), el("strong", "", f.title), el("span", "ip", f.host),
+                el("span", "st st-" + (f.status === "fixed" ? "resolved" : "new"), f.status));
+    const body = el("div", "tl-body");
+    body.hidden = true;
+    body.append(el("p", "meta", "Evidence: " + f.evidence),
+                el("p", "fix", "Recommended mitigation: " + f.mitigation));
+    head.onclick = () => body.hidden = !body.hidden;
+    wrap.append(head, body);
+    box.appendChild(wrap);
+  });
+}
+
+// ---------- wiring ----------
+const refresh = () => Promise.all([loadStats(), loadAlerts(), loadFindings()]).catch(console.error); 
+let typing, pushed;
+["f-sev", "f-status", "f-rule"].forEach(id => $(id).onchange = loadAlerts);
+["f-ip", "f-q"].forEach(id => $(id).oninput = () => { clearTimeout(typing); typing = setTimeout(loadAlerts, 300); });
+$("range").onchange = refresh;
+$("reset").onclick = () => { ["f-sev", "f-status", "f-rule", "f-ip", "f-q"].forEach(id => $(id).value = ""); loadAlerts(); };
+$("export").onclick = () => {
+  const qs = new URLSearchParams(Object.entries(filters()).filter(([, v]) => v));
+  location.href = "/api/alerts/export/?" + qs;
+};
+
+function connect() {
+  const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/alerts/");
+  ws.onopen = () => $("conn").textContent = "● live";
+  ws.onmessage = () => { clearTimeout(pushed); pushed = setTimeout(refresh, 500); };
+  ws.onclose = () => { $("conn").textContent = "reconnecting..."; setTimeout(connect, 2000); };
+}
+refresh();
+connect();
+</script>
+</body>
+</html>
